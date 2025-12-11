@@ -6,24 +6,6 @@
  * MIT License
  *
  * Copyright (c) 2023. Combustion Inc.
- *
- * Permission is hereby granted, free of charge, to any person obtaining a copy
- * of this software and associated documentation files (the "Software"), to deal
- * in the Software without restriction, including without limitation the rights
- * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
- * copies of the Software, and to permit persons to whom the Software is
- * furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice shall be included in all
- * copies or substantial portions of the Software.
- *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
- * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
- * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
- * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
- * SOFTWARE.
  */
 
 package inc.combustion.framework.ble.device
@@ -41,12 +23,8 @@ import kotlin.random.Random
 internal class SimulatedProbeBleDevice(
     private val owner: LifecycleOwner,
     override val mac: String = "%02X:%02X:%02X:%02X:%02X:%02X".format(
-        Random.nextBytes(1).first(),
-        Random.nextBytes(1).first(),
-        Random.nextBytes(1).first(),
-        Random.nextBytes(1).first(),
-        Random.nextBytes(1).first(),
-        Random.nextBytes(1).first()
+        Random.nextBytes(1).first(), Random.nextBytes(1).first(), Random.nextBytes(1).first(),
+        Random.nextBytes(1).first(), Random.nextBytes(1).first(), Random.nextBytes(1).first()
     ),
     override val id: DeviceID = mac,
     override val probeSerialNumber: String = "%08X".format(Random.nextInt()),
@@ -57,15 +35,11 @@ internal class SimulatedProbeBleDevice(
     override var isInDfuMode: Boolean = false,
     override val productType: CombustionProductType = CombustionProductType.PROBE,
     override var advertisement: CombustionAdvertisingData? = randomAdvertisement(
-        mac,
-        productType,
-        probeSerialNumber,
-        hopCount,
-        ProbeID.ID1,
-        ProbeColor.COLOR1
+        mac, productType, probeSerialNumber, hopCount, ProbeID.ID1, ProbeColor.COLOR1
     ),
     var shouldConnect: Boolean = false
 ) : ProbeBleDeviceBase() {
+
     companion object {
         fun randomRSSI(): Int {
             return Random.nextInt(-80, -40)
@@ -80,24 +54,26 @@ internal class SimulatedProbeBleDevice(
             probeColor: ProbeColor
         ) : CombustionAdvertisingData {
             return CombustionAdvertisingData(
-                mac,
-                "CP",
-                randomRSSI(),
-                productType,
-                true,
-                probeSerialNumber,
-                ProbeTemperatures.withRandomData(),
-                probeID,
-                probeColor,
-                ProbeMode.NORMAL,
-                ProbeBatteryStatus.OK,
-                ProbeVirtualSensors.DEFAULT,
-                hopCount,
+                mac, "CP", randomRSSI(), productType, true, probeSerialNumber,
+                ProbeTemperatures(listOf(20.0, 21.0, 22.0, 23.0, 24.0, 25.0, 26.0, 27.0)),
+                probeID, probeColor, ProbeMode.NORMAL, ProbeBatteryStatus.OK,
+                ProbeVirtualSensors.DEFAULT, hopCount,
             )
         }
     }
 
     private var maxSequence = 0u
+    
+    // --- STATE VARIABLES ---
+    private var simCoreTemp = 20.0
+    private var simSurfaceTemp = 25.0
+    private var simAmbientTemp = 120.0 
+    
+    // NEW: Allow the user to set these!
+    private var simTargetTemp = 0.0 // Start at 0 (No target)
+    private var simPredictionState = ProbePredictionState.PREDICTING // Force "Inserted" state
+    private var simPredictionMode = ProbePredictionMode.TIME_TO_REMOVAL
+    // -----------------------
 
     private var observeAdvertisingCallback: (suspend (advertisement: CombustionAdvertisingData) -> Unit)? = null
     private var observeRemoteRssiCallback: (suspend (rssi: Int) -> Unit)? = null
@@ -106,25 +82,18 @@ internal class SimulatedProbeBleDevice(
 
     override var rssi: Int = randomRSSI()
         private set
-
     override var connectionState: DeviceConnectionState = DeviceConnectionState.ADVERTISING_CONNECTABLE
         private set
-
     override var isConnected: Boolean = false
         private set
-
     override var isDisconnected: Boolean = true
         private set
-
     override var deviceInfoSerialNumber: String? = null
         private set
-
     override var deviceInfoFirmwareVersion: FirmwareVersion? = null
         private set
-
     override var deviceInfoHardwareRevision: String? = null
         private set
-
     override var deviceInfoModelInformation: ModelInformation? = null
         private set
 
@@ -139,28 +108,35 @@ internal class SimulatedProbeBleDevice(
                         it(randomAdvertisement(mac, productType, probeSerialNumber, hopCount, probeID, probeColor))
                     }
                 }
-                observeRemoteRssiCallback?.let {
-                    it(randomRSSI())
-                }
+                observeRemoteRssiCallback?.let { it(randomRSSI()) }
             }
         }
 
-        fixedRateTimer(name = "SimStatusNotifications", initialDelay = 1000, period = 5000) {
+        fixedRateTimer(name = "SimStatusNotifications", initialDelay = 1000, period = 1000) {
             owner.lifecycleScope.launch {
                 maxSequence += 1u
+                
+                if (simCoreTemp < 95.0) simCoreTemp += 0.1
+                if (simSurfaceTemp < simAmbientTemp - 10) simSurfaceTemp += 0.2
+
                 observeStatusUpdatesCallback?.let {
                     if(isConnected) {
                         it(
                             ProbeStatus(
-                                0u,
-                                maxSequence,
-                                ProbeTemperatures.withRandomData(),
-                                probeID,
-                                probeColor,
-                                ProbeMode.NORMAL,
-                                ProbeBatteryStatus.OK,
+                                0u, maxSequence,
+                                ProbeTemperatures(listOf(
+                                    simCoreTemp, simCoreTemp + 2, simCoreTemp + 5, simCoreTemp + 10,
+                                    simCoreTemp + 20, simCoreTemp + 40, simSurfaceTemp, simAmbientTemp
+                                )),
+                                probeID, probeColor, ProbeMode.NORMAL, ProbeBatteryStatus.OK,
                                 ProbeVirtualSensors.DEFAULT,
-                                PredictionStatus.withRandomData()
+                                // DYNAMIC STATUS
+                                PredictionStatus(
+                                    simPredictionState, 
+                                    simPredictionMode, 
+                                    ProbePredictionType.NONE, // Fixed: Use NONE to be safe
+                                    simTargetTemp, 20.0, 600u, simCoreTemp
+                                )
                             )
                         )
                     }
@@ -168,6 +144,32 @@ internal class SimulatedProbeBleDevice(
             }
         }
     }
+
+    // --- INTERACTIVE FUNCTIONS (The "Smart" Part) ---
+
+    // This is called when you click "Set" in the app
+    override fun sendSetPrediction(setPointTemperatureC: Double, mode: ProbePredictionMode, callback: ((Boolean, Any?) -> Unit)?) {
+        // 1. Save the target the user entered
+        simTargetTemp = setPointTemperatureC
+        simPredictionMode = mode
+        // 2. Ensure state is active
+        simPredictionState = ProbePredictionState.PREDICTING 
+        
+        // 3. Tell the app "Success"
+        callback?.let { it(true, null) }
+    }
+
+    override fun sendSetProbeColor(color: ProbeColor, callback: ((Boolean, Any?) -> Unit)?) {
+        probeColor = color
+        callback?.let { it(true, null) }
+    }
+
+    override fun sendSetProbeID(id: ProbeID, callback: ((Boolean, Any?) -> Unit)?) {
+        probeID = id
+        callback?.let { it(true, null) }
+    }
+    
+    // ----------------------------------------------
 
     override fun connect() {
         isDisconnected = false
@@ -178,9 +180,7 @@ internal class SimulatedProbeBleDevice(
         deviceInfoHardwareRevision = "v2.3.4"
         deviceInfoModelInformation = ModelInformation("ABCDEF", "98765")
         observeConnectionStateCallback?.let {
-            owner.lifecycleScope.launch {
-                it(connectionState)
-            }
+            owner.lifecycleScope.launch { it(connectionState) }
         }
         publishConnectionState()
     }
@@ -197,8 +197,7 @@ internal class SimulatedProbeBleDevice(
     }
 
     override fun observeAdvertisingPackets(
-        serialNumberFilter: String,
-        macFilter: String,
+        serialNumberFilter: String, macFilter: String,
         callback: (suspend (advertisement: CombustionAdvertisingData) -> Unit)?
     ) {
         observeAdvertisingCallback = callback
@@ -208,30 +207,17 @@ internal class SimulatedProbeBleDevice(
         observeRemoteRssiCallback = callback
     }
 
-    override fun observeOutOfRange(timeout: Long, callback: (suspend () -> Unit)?) {
-        // simulated probe does not go out of range
-    }
+    override fun observeOutOfRange(timeout: Long, callback: (suspend () -> Unit)?) { }
 
     override fun observeConnectionState(callback: (suspend (newConnectionState: DeviceConnectionState) -> Unit)?) {
         observeConnectionStateCallback = callback
         publishConnectionState()
     }
 
-    override suspend fun readSerialNumber() {
-        // nothing to do -- handled on connect
-    }
-
-    override suspend fun readFirmwareVersion() {
-        // nothing to do -- handled on connect
-    }
-
-    override suspend fun readHardwareRevision() {
-        // nothing to do -- handled on connect
-    }
-
-    override suspend fun readModelInformation() {
-        // nothing to do -- handled on connect
-    }
+    override suspend fun readSerialNumber() { }
+    override suspend fun readFirmwareVersion() { }
+    override suspend fun readHardwareRevision() { }
+    override suspend fun readModelInformation() { }
 
     override fun observeProbeStatusUpdates(callback: (suspend (status: ProbeStatus) -> Unit)?) {
         observeStatusUpdatesCallback = callback
@@ -242,37 +228,13 @@ internal class SimulatedProbeBleDevice(
         callback?.let { it(true, sessionInformation) }
     }
 
-    override fun sendSetProbeColor(color: ProbeColor, callback: ((Boolean, Any?) -> Unit)?) {
-        probeColor = color
-        callback?.let { it(true, null) }
-    }
+    // Removed the duplicate sendSetPrediction function from here!
 
-    override fun sendSetProbeID(id: ProbeID, callback: ((Boolean, Any?) -> Unit)?) {
-        probeID = id
-        callback?.let { it(true, null) }
-    }
-
-    override fun sendSetPrediction(
-        setPointTemperatureC: Double,
-        mode: ProbePredictionMode,
-        callback: ((Boolean, Any?) -> Unit)?
-    ) {
-        callback?.let { it(true, null) }
-    }
-
-    override fun sendLogRequest(
-        minSequence: UInt,
-        maxSequence: UInt,
-        callback: (suspend (LogResponse) -> Unit)?
-    ) {
-        // do nothing
-    }
+    override fun sendLogRequest(minSequence: UInt, maxSequence: UInt, callback: (suspend (LogResponse) -> Unit)?) { }
 
     private fun publishConnectionState() {
         observeConnectionStateCallback?.let {
-            owner.lifecycleScope.launch {
-                it(connectionState)
-            }
+            owner.lifecycleScope.launch { it(connectionState) }
         }
     }
 }
