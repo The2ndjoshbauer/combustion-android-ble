@@ -9,6 +9,9 @@ import kotlinx.coroutines.*
 import java.util.*
 import kotlin.random.Random
 
+// --- IMPORTS FOR ENUMS ---
+import inc.combustion.framework.service.ProbePredictionMode
+
 internal class SimulatedProbeBleDevice(
     override val mac: String = "00:00:00:00:00:00",
     override val probeSerialNumber: String = "SIM-12345",
@@ -26,7 +29,6 @@ internal class SimulatedProbeBleDevice(
     override val isConnectable: Boolean = false
     override var isInDfuMode: Boolean = false
 
-    // Override the base 'open' property
     override var shouldConnect: Boolean = true
 
     override val deviceInfoSerialNumber: String = "SIM-12345"
@@ -77,13 +79,32 @@ internal class SimulatedProbeBleDevice(
         
         Log.d(TAG, "Physics Step: Core=${newTemps[7]} Surface=${newTemps[0]}")
 
-        // --- DATA EMISSION BLOCK (Uncomment when ready) ---
-        /*
-        val status = ProbeStatus(...)
-        statusCallback?.invoke(status)
-        */
+        try {
+            // FIX: Use the Correct Class Name (PredictionStatus)
+            // We use the helper .withRandomData() because it fills in all the required fields for us
+            val prediction = PredictionStatus.withRandomData()
+
+            val status = ProbeStatus(
+                minSequenceNumber = 0u,
+                maxSequenceNumber = 0u,
+                temperatures = ProbeTemperatures(
+                    values = listOf(
+                        newTemps[7], newTemps[6], newTemps[5], newTemps[4],
+                        newTemps[3], newTemps[2], newTemps[1], newTemps[0]
+                    )
+                ),
+                id = ProbeID.ID1,
+                color = ProbeColor.COLOR1,
+                mode = ProbeMode.NORMAL,
+                batteryStatus = ProbeBatteryStatus.OK,
+                virtualSensors = ProbeVirtualSensors(),
+                predictionStatus = prediction
+            )
+            statusCallback?.invoke(status)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error creating ProbeStatus: ${e.message}")
+        }
         
-        // Oven Cycling
         val noise = (Random.nextDouble() - 0.5) * 2.0
         val actualAmbient = targetOvenTemp + noise
         if (ovenTemp < actualAmbient) ovenTemp += 0.5
