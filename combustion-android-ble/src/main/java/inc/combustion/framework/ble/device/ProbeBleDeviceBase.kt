@@ -6,40 +6,17 @@
  * MIT License
  *
  * Copyright (c) 2023. Combustion Inc.
- *
- * Permission is hereby granted, free of charge, to any person obtaining a copy
- * of this software and associated documentation files (the "Software"), to deal
- * in the Software without restriction, including without limitation the rights
- * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
- * copies of the Software, and to permit persons to whom the Software is
- * furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice shall be included in all
- * copies or substantial portions of the Software.
- *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
- * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
- * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
- * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
- * SOFTWARE.
  */
 package inc.combustion.framework.ble.device
 
 import inc.combustion.framework.ble.ProbeStatus
-import inc.combustion.framework.ble.scanning.BaseAdvertisingData
 import inc.combustion.framework.ble.scanning.CombustionAdvertisingData
 import inc.combustion.framework.ble.uart.LogResponse
 import inc.combustion.framework.service.*
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
-import java.util.concurrent.atomic.AtomicBoolean
 
 typealias LinkID = String
 
-internal abstract class ProbeBleDeviceBase() {
+internal abstract class ProbeBleDeviceBase {
 
     companion object {
         const val MESSAGE_RESPONSE_TIMEOUT_MS = 5000L
@@ -73,6 +50,11 @@ internal abstract class ProbeBleDeviceBase() {
     abstract val isDisconnected: Boolean
     abstract val isInRange: Boolean
     abstract val isConnectable: Boolean
+
+    // --- FIX: CHANGED TO OPEN (Has Default) ---
+    // This stops the other files from crashing.
+    open var shouldConnect: Boolean = false 
+    // ------------------------------------------
 
     // dfu
     abstract var isInDfuMode: Boolean
