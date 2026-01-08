@@ -9,8 +9,10 @@ import kotlinx.coroutines.*
 import java.util.*
 import kotlin.random.Random
 
-// --- IMPORTS FOR ENUMS ---
+// --- IMPORTS ---
 import inc.combustion.framework.service.ProbePredictionMode
+import inc.combustion.framework.service.ProbePredictionState
+import inc.combustion.framework.service.ProbePredictionType
 
 internal class SimulatedProbeBleDevice(
     override val mac: String = "00:00:00:00:00:00",
@@ -46,6 +48,17 @@ internal class SimulatedProbeBleDevice(
     private var targetOvenTemp = 107.0
     private var heatTransferH = 15.0
 
+    // --- PREDICTION MEMORY (Fixes the UI Glitching) ---
+    private var currentPrediction = PredictionStatus(
+        predictionState = ProbePredictionState.PROBE_NOT_INSERTED,
+        predictionMode = ProbePredictionMode.NONE,
+        predictionType = ProbePredictionType.NONE,
+        setPointTemperature = 0.0,
+        heatStartTemperature = 0.0,
+        predictionValueSeconds = 0u,
+        estimatedCoreTemperature = 0.0
+    )
+
     private var simulationJob: Job? = null
     private val scope = CoroutineScope(Dispatchers.Default + Job())
     private var statusCallback: (suspend (status: ProbeStatus) -> Unit)? = null
@@ -80,9 +93,11 @@ internal class SimulatedProbeBleDevice(
         Log.d(TAG, "Physics Step: Core=${newTemps[7]} Surface=${newTemps[0]}")
 
         try {
-            // FIX: Use the Correct Class Name (PredictionStatus)
-            // We use the helper .withRandomData() because it fills in all the required fields for us
-            val prediction = PredictionStatus.withRandomData()
+            // FIX: Use the stored 'currentPrediction' instead of Random Data
+            // We update the 'estimatedCoreTemperature' with real physics data so the graph looks alive
+            val livePrediction = currentPrediction.copy(
+                estimatedCoreTemperature = newTemps[7] // Use T1 (Tip) as core
+            )
 
             val status = ProbeStatus(
                 minSequenceNumber = 0u,
@@ -98,7 +113,7 @@ internal class SimulatedProbeBleDevice(
                 mode = ProbeMode.NORMAL,
                 batteryStatus = ProbeBatteryStatus.OK,
                 virtualSensors = ProbeVirtualSensors(),
-                predictionStatus = prediction
+                predictionStatus = livePrediction
             )
             statusCallback?.invoke(status)
         } catch (e: Exception) {
@@ -115,6 +130,7 @@ internal class SimulatedProbeBleDevice(
         this.statusCallback = callback
     }
 
+    // --- BOILERPLATE OVERRIDES ---
     override fun observeAdvertisingPackets(serialNumberFilter: String, macFilter: String, callback: (suspend (advertisement: CombustionAdvertisingData) -> Unit)?) {}
     override fun observeConnectionState(callback: (suspend (newConnectionState: DeviceConnectionState) -> Unit)?) {}
     override fun observeRemoteRssi(callback: (suspend (rssi: Int) -> Unit)?) {}
@@ -127,7 +143,22 @@ internal class SimulatedProbeBleDevice(
     override fun sendSessionInformationRequest(callback: ((Boolean, Any?) -> Unit)?) { callback?.invoke(true, null) }
     override fun sendSetProbeColor(color: ProbeColor, callback: ((Boolean, Any?) -> Unit)?) { callback?.invoke(true, null) }
     override fun sendSetProbeID(id: ProbeID, callback: ((Boolean, Any?) -> Unit)?) { callback?.invoke(true, null) }
-    override fun sendSetPrediction(setPointTemperatureC: Double, mode: ProbePredictionMode, callback: ((Boolean, Any?) -> Unit)?) { callback?.invoke(true, null) }
+    
+    // --- FIX: Implement the Set Prediction Command ---
+    override fun sendSetPrediction(setPointTemperatureC: Double, mode: ProbePredictionMode, callback: ((Boolean, Any?) -> Unit)?) {
+        Log.i(TAG, "Setting Prediction: $setPointTemperatureC C, Mode: $mode")
+        
+        // Update our memory so the next status update reflects this change
+        currentPrediction = currentPrediction.copy(
+            setPointTemperature = setPointTemperatureC,
+            predictionMode = mode,
+            predictionState = ProbePredictionState.PREDICTING, // Mock that we are now predicting
+            predictionType = ProbePredictionType.REMOVAL
+        )
+        
+        callback?.invoke(true, null)
+    }
+    
     override fun sendLogRequest(minSequence: UInt, maxSequence: UInt, callback: (suspend (LogResponse) -> Unit)?) {}
     
     fun setMeatType(material: MeatMaterials) {
